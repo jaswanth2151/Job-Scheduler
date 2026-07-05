@@ -1,0 +1,7 @@
+-- AlterTable
+ALTER TABLE "Job" ADD COLUMN     "parentJobId" TEXT,
+ALTER COLUMN "scheduledAt" DROP NOT NULL,
+ALTER COLUMN "scheduledAt" DROP DEFAULT;
+
+-- AddForeignKey
+ALTER TABLE "Job" ADD CONSTRAINT "Job_parentJobId_fkey" FOREIGN KEY ("parentJobId") REFERENCES "Job"("id") ON DELETE SET NULL ON UPDATE CASCADE;

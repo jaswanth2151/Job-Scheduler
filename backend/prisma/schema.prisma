@@ -1,0 +1,138 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Organization {
+  id        String    @id @default(uuid())
+  name      String
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  projects  Project[]
+  users     User[]
+}
+
+model User {
+  id             String        @id @default(uuid())
+  email          String        @unique
+  passwordHash   String
+  name           String
+  role           Role          @default(VIEWER)
+  organizationId String?
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+  organization   Organization? @relation(fields: [organizationId], references: [id])
+}
+
+model Project {
+  id             String       @id @default(uuid())
+  name           String
+  organizationId String
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  queues         Queue[]
+}
+
+model RetryPolicy {
+  id         String        @id @default(uuid())
+  strategy   RetryStrategy
+  maxRetries Int           @default(3)
+  baseDelay  Int           @default(1000)
+  queues     Queue[]
+}
+
+model Queue {
+  id               String       @id @default(uuid())
+  name             String
+  description      String?
+  priority         Int          @default(0)
+  concurrencyLimit Int          @default(1)
+  isPaused         Boolean      @default(false)
+  projectId        String
+  retryPolicyId    String?
+  createdAt        DateTime     @default(now())
+  updatedAt        DateTime     @updatedAt
+  jobs             Job[]
+  project          Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  retryPolicy      RetryPolicy? @relation(fields: [retryPolicyId], references: [id])
+
+  @@unique([projectId, name])
+}
+
+model Job {
+  id             String           @id @default(uuid())
+  idempotencyKey String?          @unique
+  queueId        String
+  payload        Json             @default("{}")
+  status         JobStatus        @default(QUEUED)
+  priority       Int              @default(0)
+  retryCount     Int              @default(0)
+  scheduledAt    DateTime?
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+  parentJobId    String?
+  dlqEntry       DeadLetterQueue?
+  parentJob      Job?             @relation("JobDependencies", fields: [parentJobId], references: [id])
+  childJobs      Job[]            @relation("JobDependencies")
+  queue          Queue            @relation(fields: [queueId], references: [id], onDelete: Cascade)
+  executions     JobExecution[]
+
+  @@index([status, scheduledAt, priority])
+  @@index([queueId, status])
+}
+
+model JobExecution {
+  id          String    @id @default(uuid())
+  jobId       String
+  workerId    String?
+  status      JobStatus
+  startedAt   DateTime  @default(now())
+  completedAt DateTime?
+  error       String?
+  output      Json?
+  job         Job       @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  worker      Worker?   @relation(fields: [workerId], references: [id])
+}
+
+model Worker {
+  id            String         @id @default(uuid())
+  status        String         @default("ACTIVE")
+  lastHeartbeat DateTime       @default(now())
+  executions    JobExecution[]
+}
+
+model DeadLetterQueue {
+  id      String   @id @default(uuid())
+  jobId   String   @unique
+  reason  String
+  movedAt DateTime @default(now())
+  job     Job      @relation(fields: [jobId], references: [id], onDelete: Cascade)
+}
+
+enum Role {
+  ADMIN
+  MANAGER
+  DEVELOPER
+  VIEWER
+}
+
+enum JobStatus {
+  QUEUED
+  SCHEDULED
+  CLAIMED
+  RUNNING
+  COMPLETED
+  FAILED
+  CANCELLED
+}
+
+enum RetryStrategy {
+  FIXED
+  LINEAR
+  EXPONENTIAL
+}
